@@ -1,5 +1,5 @@
 // Recall service worker: cache-first app shell so the app opens offline.
-const CACHE = "recall-v4";
+const CACHE = "recall-v5";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "firebase-config.js", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {
@@ -13,6 +13,19 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   // never intercept Firebase/Google traffic
   if (url.origin !== location.origin) return;
+  const isPage = e.request.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("index.html");
+  if (isPage) {
+    // network-first for the app page: updates apply on the very next load;
+    // cache only as the offline fallback
+    e.respondWith(
+      fetch(e.request).then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put("index.html", copy));
+        return res;
+      }).catch(() => caches.match("index.html"))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(hit =>
       hit ||

@@ -185,6 +185,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
     <button class="ghost" id="st-install" hidden>Install app</button>
   </div>
   <div class="dlg-actions">
+    <span class="muted" id="st-version" style="margin-right:auto;align-self:center;font-size:11.5px"></span>
     <button class="ghost" onclick="dlgSettings.close()">Close</button>
     <button class="primary" id="st-save">Save</button>
   </div>
@@ -222,6 +223,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
+const APP_VERSION = "5";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -518,8 +520,15 @@ bootLocal();
 if (window.FIREBASE_CONFIG) bootCloud().catch(() => { setSync("sync unavailable"); });
 window.addEventListener("storage", e => { if (e.key === LS_KEY && syncMode === "local" && !session) { bootLocal(); } });
 
-// PWA install + service worker
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// PWA install + service worker (auto-refresh once when a new version takes over)
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  let hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !session) location.reload();
+    hadController = true;
+  });
+}
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; });
 
 // ---------- routing ----------
@@ -913,6 +922,7 @@ function openSettings() {
   }
   else sync.innerHTML = `<button class="primary" onclick="openAuth('signin')">Sign in to sync</button>`;
   document.getElementById("st-install").hidden = !installPrompt;
+  document.getElementById("st-version").textContent = "Recall v" + APP_VERSION;
   dlgSettings.showModal();
 }
 let guestOutArmed = false;
