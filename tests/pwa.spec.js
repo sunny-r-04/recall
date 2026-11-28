@@ -1,0 +1,82 @@
+// @ts-check
+// Smoke tests for the PWA build (localStorage persistence, no claude.ai runtime).
+const { test, expect } = require("@playwright/test");
+const path = require("path");
+const fs = require("fs");
+
+const PAGE = "file:///" + path.join(__dirname, "..", "pwa", "index.html").replace(/\\/g, "/");
+const MIN = 60000;
+
+function seedState() {
+  const now = Date.now();
+  return {
+    decks: {
+      java: { name: "Java", cards: {
+        c1: { f: "What is the JVM?", b: "A VM", state: "new", ease: 2.5, ivl: 0, due: 0, reps: 0, lapses: 0, step: 0, susp: false },
+        c2: { f: "due card", b: "B", state: "review", ease: 2.5, ivl: 10, due: now - MIN, reps: 3, lapses: 0, step: 0, susp: false },
+      } },
+    },
+    meta: { days: {}, goal: 30, mode: "simple", newPerSession: 15 },
+  };
+}
+async function open(page, state) {
+  if (state) await page.addInitScript(s => { try { localStorage.setItem("recall-pwa-v1", JSON.stringify(s)); } catch (e) {} }, state);
+  await page.goto(PAGE);
+}
+
+test("PWA boots from localStorage and shows counts", async ({ page }) => {
+  await open(page, seedState());
+  await expect(page.locator(".chip", { hasText: "1 due" })).toBeVisible();
+  await expect(page.locator(".chip", { hasText: "1 new" })).toBeVisible();
+});
+
+test("PWA empty state offers add and import", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("h3", { hasText: "Welcome to Recall" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import backup" })).toBeVisible();
+});
+
+test("PWA study session persists to localStorage", async ({ page }) => {
+  await open(page, seedState());
+  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.locator(".answers .got").click();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("recall-pwa-v1")));
+  expect(saved.decks.java.cards.c2.ivl).toBe(25);
+  expect(saved.decks.java.cards.c2.reps).toBe(4);
+});
+
+test("PWA import restores a backup file", async ({ page }) => {
+  await open(page);
+  const backup = { meta: { days: {}, goal: 30, mode: "simple", newPerSession: 15 }, decks: seedState().decks };
+  const tmp = path.join(__dirname, "..", ".build", "import-fixture.json");
+  fs.mkdirSync(path.dirname(tmp), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(backup));
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#st-import").click();
+  (await chooser).setFiles(tmp);
+  await expect(page.locator(".deck", { hasText: "Java" })).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("recall-pwa-v1")));
+  expect(Object.keys(saved.decks)).toContain("java");
+});
+
+test("PWA no horizontal scroll at 400px with tab bar", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await open(page, seedState());
+  await expect(page.locator("nav.tabs")).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test("manifest and sw are well-formed and referenced", async ({ page }) => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "pwa", "manifest.webmanifest"), "utf8"));
+  expect(manifest.display).toBe("standalone");
+  for (const icon of manifest.icons) {
+    expect(fs.existsSync(path.join(__dirname, "..", "pwa", icon.src))).toBe(true);
+  }
+  // sw.js parses
+  new Function(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"));
+  await open(page, seedState());
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "manifest.webmanifest");
+});

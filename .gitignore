@@ -1,1 +1,11 @@
-.firebase/
+# dependencies & build artifacts
+node_modules/
+.build/
+test-results/
+playwright-report/
+pwa/.firebase/
+
+# personal data — never commit card content
+.live/
+*seed*.json
+*.anki2
