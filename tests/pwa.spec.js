@@ -106,7 +106,7 @@ test("manifest and sw are well-formed and referenced", async ({ page }) => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "pwa", "manifest.webmanifest"), "utf8"));
   expect(manifest.display).toBe("standalone");
   for (const icon of manifest.icons) {
-    expect(fs.existsSync(path.join(__dirname, "..", "pwa", icon.src))).toBe(true);
+    expect(fs.existsSync(path.join(__dirname, "..", "pwa", icon.src.split("?")[0]))).toBe(true);
   }
   // sw.js parses
   new Function(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"));
