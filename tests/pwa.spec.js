@@ -74,6 +74,26 @@ test("PWA import restores a backup file", async ({ page }) => {
   expect(Object.keys(saved.decks)).toContain("java");
 });
 
+test("PWA rewards: XP for reviews, bonus on daily quest completion", async ({ page }) => {
+  const s = seedState();
+  s.meta.goal = 5; // quest completes within this session
+  s.decks.java.cards = {};
+  for (let i = 0; i < 5; i++) s.decks.java.cards["c" + i] = { f: "q" + i, b: "a", state: "review", ease: 2.5, ivl: 5, due: Date.now() - 60000, reps: 1, lapses: 0, step: 0, susp: false };
+  await open(page, s);
+  await page.getByRole("button", { name: /Study everything due/ }).click();
+  for (let i = 0; i < 5; i++) {
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.locator(".answers .got").click();
+  }
+  await expect(page.locator(".done-wrap")).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("recall-pwa-v1")).meta.xp);
+  // 5 correct = 50, +15 combo bonus at 5-streak, +50 quest = 115
+  expect(saved).toBe(115);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("#hdr-stats .hdr-chip.xp")).toContainText("115");
+  await expect(page.locator(".quest")).toContainText("complete");
+});
+
 test("PWA no horizontal scroll at 400px with tab bar", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
   await open(page, seedState());
