@@ -1,6 +1,6 @@
-// Render app icons with Playwright. Original mark: a cloud-lobed brain with a
+﻿// Render app icons with Playwright. Original mark: a cloud-lobed brain with a
 // golden lightning-bolt fissure (memory + the spark of recall). Drawn from
-// circles + polygon — no emoji, no stock art.
+// circles + polygon â€” no emoji, no stock art.
 const { chromium } = require("@playwright/test");
 const path = require("path");
 const fs = require("fs");
@@ -54,10 +54,10 @@ const html = (fullBleed) => `<!doctype html><html><body style="margin:0">
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
   const shots = [
-    ["icon-512.png", html(false), 512, true],
-    ["icon-512-maskable.png", html(true), 512, false], // full-bleed for maskable
-    ["icon-192.png", html(false), 192, true],
-    ["apple-touch-icon.png", html(true), 180, false],
+    ["brain-512.png", html(false), 512, true],
+    ["brain-512-maskable.png", html(true), 512, false], // full-bleed for maskable
+    ["brain-192.png", html(false), 192, true],
+    ["brain-apple.png", html(true), 180, false],
   ];
   for (const [name, content, size, transparent] of shots) {
     await page.setContent(content);
@@ -74,3 +74,4 @@ const html = (fullBleed) => `<!doctype html><html><body style="margin:0">
   }
   await browser.close();
 })();
+
