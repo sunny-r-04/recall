@@ -261,6 +261,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
     <button class="ghost danger" id="st-erase">Erase all cards</button>
     <input type="file" id="st-file" accept="application/json" hidden>
     <button class="ghost" id="st-install" hidden>Install app</button>
+    <button class="ghost" id="st-update">Check for updates</button>
   </div>
   <div class="dlg-actions">
     <span class="muted" id="st-version" style="margin-right:auto;align-self:center;font-size:11.5px"></span>
@@ -301,7 +302,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "14";
+const APP_VERSION = "15";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -1195,12 +1196,33 @@ function guestSignOut(btn) {
   firebase.auth().signOut();
   dlgSettings.close();
 }
-dlgSettings.addEventListener("close", () => { guestOutArmed = false; eraseArmed = false; document.getElementById("st-erase").textContent = "Erase all cards"; });
+dlgSettings.addEventListener("close", () => { guestOutArmed = false; eraseArmed = false; document.getElementById("st-erase").textContent = "Erase all cards"; const u = document.getElementById("st-update"); if (u.textContent !== "Updating…") { u.textContent = "Check for updates"; u.disabled = false; } });
 document.getElementById("st-save").onclick = () => {
   meta.mode = document.getElementById("st-mode").value;
   meta.goal = Math.max(5, +document.getElementById("st-goal").value || 30);
   meta.newPerSession = Math.max(0, +document.getElementById("st-new").value || 15);
   queueMetaSave(); dlgSettings.close(); render();
+};
+document.getElementById("st-update").onclick = async function () {
+  const btn = this;
+  btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const reg = ("serviceWorker" in navigator) && navigator.serviceWorker.controller
+      ? await navigator.serviceWorker.getRegistration() : null;
+    if (!reg) { location.reload(); return; } // no SW controlling this page: plain refresh gets the latest
+    await reg.update(); // ask the server for a new sw.js
+    const fresh = reg.installing || reg.waiting;
+    if (!fresh) {
+      btn.textContent = "You're up to date ✓";
+      setTimeout(() => { btn.textContent = "Check for updates"; btn.disabled = false; }, 2500);
+      return;
+    }
+    btn.textContent = "Updating…";
+    // the new worker skipWaitings itself; controllerchange then reloads the page.
+    // Belt and braces: reload when it activates, or after 6s regardless.
+    fresh.addEventListener("statechange", () => { if (fresh.state === "activated") location.reload(); });
+    setTimeout(() => location.reload(), 6000);
+  } catch (e) { location.reload(); }
 };
 document.getElementById("st-install").onclick = async () => {
   if (installPrompt) { installPrompt.prompt(); installPrompt = null; document.getElementById("st-install").hidden = true; }

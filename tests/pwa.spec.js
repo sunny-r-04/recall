@@ -150,6 +150,19 @@ test("abandoned delete confirmation disarms on navigation", async ({ page }) => 
   expect(stillThere).toBe(true);
 });
 
+test("settings has an update button that refreshes the app", async ({ page }) => {
+  await open(page, seedState());
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  const btn = page.getByRole("button", { name: /Check for updates/ });
+  await expect(btn).toBeVisible();
+  // plant a marker that only survives if the page does NOT reload
+  await page.evaluate(() => { window.__noReload = true; });
+  await btn.click();
+  // no service worker controls a file:// page, so the button falls back to a full refresh
+  await page.waitForFunction(() => !window.__noReload);
+  await expect(page.locator(".chip", { hasText: "1 due" })).toBeVisible(); // app booted again, data intact
+});
+
 test("PWA no horizontal scroll at 400px with tab bar", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
   await open(page, seedState());
