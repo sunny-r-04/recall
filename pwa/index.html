@@ -300,7 +300,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "12";
+const APP_VERSION = "13";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -786,11 +786,11 @@ function renderHome() {
     const sub = ready ? ready + " card" + (ready === 1 ? "" : "s") + " waiting for you"
       : next ? "Next cards ready " + (next - Date.now() < DAY ? "at " + fmtClock(next) : "in " + fmtIvl(next - Date.now())) : "Add more cards anytime";
     body = `
-    <div class="mascot-row">
-      ${mascotSvg(92, pct >= 1 ? "celebrate" : "normal")}
-      <div class="bubble">${line}<span class="sub">${sub}</span></div>
+    <div class="panel" style="margin:14px 0 0">
+      <div style="font-weight:800;font-size:17px">${line}</div>
+      <div class="muted" style="font-size:13px;font-weight:700;margin-top:2px">${sub}</div>
     </div>
-    <div class="chips" style="margin:6px 0 12px">
+    <div class="chips" style="margin:10px 0 12px">
       ${streak ? `<span class="chip hot">🔥 ${streak}-day streak</span>` : ""}
       <span class="chip">${c.rv} due</span><span class="chip">${c.lr} learning</span><span class="chip">${c.nw} new</span>
     </div>
