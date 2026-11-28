@@ -94,6 +94,62 @@ test("PWA rewards: XP for reviews, bonus on daily quest completion", async ({ pa
   await expect(page.locator(".quest")).toContainText("complete");
 });
 
+test("new-deck form can be cancelled, escaped, and rejects empty names", async ({ page }) => {
+  await open(page, seedState());
+  await page.goto(page.url().split("#")[0] + "#decks");
+  // cancel button
+  await page.getByRole("button", { name: /New deck/ }).click();
+  await expect(page.locator("#nd-name")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("#nd-name")).toHaveCount(0);
+  // escape key
+  await page.getByRole("button", { name: /New deck/ }).click();
+  await page.press("#nd-name", "Escape");
+  await expect(page.locator("#nd-name")).toHaveCount(0);
+  // empty name does not create and the form stays usable
+  await page.getByRole("button", { name: /New deck/ }).click();
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.locator("#nd-name")).toBeVisible();
+  const count = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("recall-pwa-v1")).decks).length);
+  expect(count).toBe(1);
+  // Enter in the field creates
+  await page.fill("#nd-name", "Via Enter");
+  await page.press("#nd-name", "Enter");
+  await expect(page.locator(".deck", { hasText: "Via Enter" })).toBeVisible();
+});
+
+test("rename form can be cancelled without changing the name", async ({ page }) => {
+  await open(page, seedState());
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await page.click(".deck:has-text('Java')");
+  await page.click("button[aria-label='Deck options']");
+  await page.click("#deck-menu button:has-text('Rename')");
+  await page.fill("#rn-name", "Should Not Stick");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("#rn-name")).toHaveCount(0);
+  const name = await page.evaluate(() => JSON.parse(localStorage.getItem("recall-pwa-v1")).decks.java.name);
+  expect(name).toBe("Java");
+});
+
+test("abandoned delete confirmation disarms on navigation", async ({ page }) => {
+  await open(page, seedState());
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await page.click(".deck:has-text('Java')");
+  await page.click("button[aria-label='Deck options']");
+  await page.click("#deck-menu button:has-text('Delete deck')");
+  await expect(page.locator("#del-confirm")).toBeVisible();
+  // walk away without answering
+  await page.click("nav.top button[data-nav='home']");
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await page.click(".deck:has-text('Java')");
+  await page.click("button[aria-label='Deck options']");
+  await page.click("#deck-menu button:has-text('Delete deck')");
+  // must ASK again, not delete instantly
+  await expect(page.locator("#del-confirm")).toBeVisible();
+  const stillThere = await page.evaluate(() => !!JSON.parse(localStorage.getItem("recall-pwa-v1")).decks.java);
+  expect(stillThere).toBe(true);
+});
+
 test("PWA no horizontal scroll at 400px with tab bar", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
   await open(page, seedState());

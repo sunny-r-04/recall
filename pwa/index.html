@@ -301,7 +301,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "13";
+const APP_VERSION = "14";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -315,6 +315,7 @@ let fb = null; // {auth, db, uid}
 let installPrompt = null;
 let hadCloudUser = false, cloudUnsubs = [];
 let authUser = null, authKnown = false;
+let pendingDelete = null;
 
 const main = document.getElementById("main");
 const dlgCard = document.getElementById("dlg-card");
@@ -727,6 +728,7 @@ document.querySelectorAll("[data-nav]").forEach(b => {
 
 // ---------- render ----------
 function render() {
+  pendingDelete = null; // any armed delete-confirm dies with its notice on re-render
   renderHeaderStats();
   // auth gate: with sync configured, the app is only usable signed in (guest counts)
   const gated = !!(window.FIREBASE_CONFIG && window.firebase);
@@ -907,30 +909,33 @@ async function addCard() {
   document.getElementById("add-msg").textContent = "Saved ✓ — add another";
   toast("Card saved ✓");
 }
+function closeInlineForm(id) { const el = document.getElementById(id); if (el) el.remove(); }
 function newDeck() {
-  const name = (document.getElementById("nd-name")?.value || "").trim();
-  if (!name) {
-    const host = document.querySelector(".section-head");
-    if (document.getElementById("nd-name")) return;
-    const wrap = document.createElement("div"); wrap.style.cssText = "display:flex;gap:8px;width:100%;margin-top:8px";
-    wrap.innerHTML = `<input id="nd-name" type="text" placeholder="Deck name"><button class="primary" onclick="newDeck()">Create</button>`;
-    host.after(wrap); document.getElementById("nd-name").focus(); return;
+  if (!document.getElementById("nd-wrap")) {
+    const wrap = document.createElement("div"); wrap.id = "nd-wrap"; wrap.className = "menu-row";
+    wrap.innerHTML = `<input id="nd-name" type="text" placeholder="Deck name"><button class="primary" onclick="newDeck()">Create</button><button class="ghost" onclick="closeInlineForm('nd-wrap')">Cancel</button>`;
+    document.querySelector(".section-head").after(wrap);
+    const inp = document.getElementById("nd-name");
+    inp.addEventListener("keydown", e => { if (e.key === "Escape") closeInlineForm("nd-wrap"); else if (e.key === "Enter") newDeck(); });
+    inp.focus(); return;
   }
+  const name = (document.getElementById("nd-name").value || "").trim();
+  if (!name) { toast("Give the deck a name"); document.getElementById("nd-name").focus(); return; }
   const id = slug(name) + "-" + Date.now().toString(36).slice(-4);
   decks.set(id, { name, cards: {} });
   saveDeck(id); render();
 }
 function renameDeck(id) {
   const d = decks.get(id); if (!d) return;
-  const head = document.querySelector(".section-head");
-  if (document.getElementById("rn-name")) return;
-  const wrap = document.createElement("div"); wrap.style.cssText = "display:flex;gap:8px;width:100%;margin-top:8px";
-  wrap.innerHTML = `<input id="rn-name" type="text"><button class="primary" id="rn-go">Rename</button>`;
-  head.after(wrap);
+  if (document.getElementById("rn-wrap")) return;
+  const wrap = document.createElement("div"); wrap.id = "rn-wrap"; wrap.className = "menu-row";
+  wrap.innerHTML = `<input id="rn-name" type="text"><button class="primary" id="rn-go">Rename</button><button class="ghost" onclick="closeInlineForm('rn-wrap')">Cancel</button>`;
+  document.querySelector(".section-head").after(wrap);
   const inp = document.getElementById("rn-name"); inp.value = d.name; inp.focus();
-  document.getElementById("rn-go").onclick = async () => { const v = inp.value.trim(); if (v) { d.name = v; await saveDeck(id); } render(); };
+  const commit = async () => { const v = inp.value.trim(); if (!v) { toast("Name can't be empty"); inp.focus(); return; } d.name = v; await saveDeck(id); render(); };
+  inp.addEventListener("keydown", e => { if (e.key === "Escape") closeInlineForm("rn-wrap"); else if (e.key === "Enter") commit(); });
+  document.getElementById("rn-go").onclick = commit;
 }
-let pendingDelete = null;
 function deleteDeck(id) {
   if (pendingDelete !== id) {
     pendingDelete = id;
