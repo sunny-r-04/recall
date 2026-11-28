@@ -190,6 +190,29 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
   </div>
 </dialog>
 
+<dialog id="dlg-auth">
+  <h3 id="auth-title">Sign in to sync</h3>
+  <p class="muted" id="auth-sub" style="margin:4px 0 14px;font-size:13.5px">Your cards follow you to every device.</p>
+  <div style="display:flex;flex-direction:column;gap:9px">
+    <button class="primary" id="au-google">Continue with Google</button>
+    <button class="ghost" id="au-guest">Continue as guest</button>
+  </div>
+  <div class="muted" style="text-align:center;font-size:12px;margin:14px 0 2px">— or use email —</div>
+  <label>Email</label><input type="email" id="au-email" autocomplete="email">
+  <label id="au-pw-label">Password</label><input type="password" id="au-pw" autocomplete="current-password">
+  <div id="au-err" class="notice offline" hidden style="margin-top:10px"></div>
+  <div id="au-info" class="notice" hidden style="margin-top:10px"></div>
+  <div class="dlg-actions" style="justify-content:flex-start">
+    <button class="primary" id="au-signin">Sign in</button>
+    <button id="au-create">Create account</button>
+  </div>
+  <div style="display:flex;gap:16px;margin-top:10px;font-size:12.5px">
+    <a href="#" id="au-magic" style="color:var(--accent)">Email me a sign-in link</a>
+    <a href="#" id="au-reset" style="color:var(--accent)">Forgot password?</a>
+    <a href="#" onclick="dlgAuth.close();return false" style="color:var(--muted);margin-left:auto">Close</a>
+  </div>
+</dialog>
+
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
@@ -323,15 +346,30 @@ function bootLocal() {
 }
 
 async function bootCloud() {
-  // Firebase compat SDK, loaded only when configured
-  const load = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-  const V = "10.14.1";
-  await load(`https://www.gstatic.com/firebasejs/${V}/firebase-app-compat.js`);
-  await load(`https://www.gstatic.com/firebasejs/${V}/firebase-auth-compat.js`);
-  await load(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore-compat.js`);
+  // Firebase compat SDK, loaded only when configured (tests may pre-inject window.firebase)
+  if (!window.firebase) {
+    const load = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+    const V = "10.14.1";
+    await load(`https://www.gstatic.com/firebasejs/${V}/firebase-app-compat.js`);
+    await load(`https://www.gstatic.com/firebasejs/${V}/firebase-auth-compat.js`);
+    await load(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore-compat.js`);
+  }
   firebase.initializeApp(window.FIREBASE_CONFIG);
   const auth = firebase.auth(), db = firebase.firestore();
   try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
+  // complete a magic-link sign-in if this load came from one
+  try {
+    if (auth.isSignInWithEmailLink && auth.isSignInWithEmailLink(window.location.href)) {
+      let email = null;
+      try { email = localStorage.getItem("recall-auth-email"); } catch (e) {}
+      if (!email) email = window.prompt("Confirm your email to finish signing in:");
+      if (email) {
+        await auth.signInWithEmailLink(email.trim(), window.location.href);
+        try { localStorage.removeItem("recall-auth-email"); } catch (e) {}
+        history.replaceState(null, "", location.pathname + location.hash);
+      }
+    }
+  } catch (e) { setSync("sign-in link invalid or expired"); }
   auth.onAuthStateChanged(async user => {
     if (!user) { syncMode = "local"; setSync(""); render(); return; }
     fb = { auth, db, uid: user.uid };
@@ -351,15 +389,98 @@ async function bootCloud() {
     db.collection("users").doc(user.uid).collection("meta").doc("app").onSnapshot(snap => {
       if (snap.exists) { meta = { ...meta, ...snap.data() }; localSave(); if (!session) render(); }
     });
-    setSync("synced"); render();
+    setSync(user.isAnonymous ? "guest" : "synced"); render();
   });
 }
-function signIn() {
+
+// ---------- auth UI ----------
+const dlgAuth = document.getElementById("dlg-auth");
+let authMode = "signin"; // signin | upgrade
+const AUTH_MSG = {
+  "auth/invalid-email": "That email address doesn't look right.",
+  "auth/user-not-found": "No account with that email — use Create account.",
+  "auth/wrong-password": "Wrong password. Try again or use Forgot password.",
+  "auth/invalid-credential": "Email or password is wrong.",
+  "auth/email-already-in-use": "An account with that email already exists — use Sign in.",
+  "auth/credential-already-in-use": "That account is already in use on another profile — sign out of the guest session first, then sign in with it.",
+  "auth/weak-password": "Password needs at least 6 characters.",
+  "auth/too-many-requests": "Too many attempts — wait a minute and try again.",
+  "auth/popup-blocked": "Your browser blocked the popup — allow popups and retry.",
+  "auth/popup-closed-by-user": "Popup closed before finishing — try again.",
+  "auth/network-request-failed": "No connection — check your network and retry.",
+  "auth/unauthorized-domain": "This domain isn't authorized for sign-in (app owner: add it in Firebase console).",
+  "auth/operation-not-allowed": "This sign-in method isn't enabled yet (app owner: enable it in Firebase console).",
+};
+function authErr(e) {
+  const el = document.getElementById("au-err");
+  el.textContent = AUTH_MSG[e && e.code] || (e && e.message) || "Something went wrong — try again.";
+  el.hidden = false; document.getElementById("au-info").hidden = true;
+}
+function authInfo(msg) {
+  const el = document.getElementById("au-info");
+  el.textContent = msg; el.hidden = false;
+  document.getElementById("au-err").hidden = true;
+}
+function openAuth(mode) {
   if (!window.FIREBASE_CONFIG || !window.firebase) return;
-  firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(() => {
-    firebase.auth().signInWithRedirect(new firebase.auth.GoogleAuthProvider());
-  });
+  authMode = mode || "signin";
+  const up = authMode === "upgrade";
+  document.getElementById("auth-title").textContent = up ? "Create your account" : "Sign in to sync";
+  document.getElementById("auth-sub").textContent = up
+    ? "Your guest cards stay with you — this just attaches them to a real account."
+    : "Your cards follow you to every device.";
+  document.getElementById("au-google").textContent = up ? "Continue with Google" : "Continue with Google";
+  document.getElementById("au-guest").hidden = up;
+  document.getElementById("au-signin").hidden = up;
+  document.getElementById("au-magic").hidden = up;
+  document.getElementById("au-reset").hidden = up;
+  document.getElementById("au-err").hidden = true;
+  document.getElementById("au-info").hidden = true;
+  dlgAuth.showModal();
 }
+async function doAuth(kind) {
+  const auth = firebase.auth();
+  const email = document.getElementById("au-email").value.trim();
+  const pw = document.getElementById("au-pw").value;
+  const needEmail = ["pw-signin", "pw-create", "magic", "reset"].includes(kind);
+  if (needEmail && !email) return authErr({ code: "auth/invalid-email" });
+  try {
+    if (kind === "google") {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      if (authMode === "upgrade" && auth.currentUser) await auth.currentUser.linkWithPopup(provider);
+      else await auth.signInWithPopup(provider).catch(e => {
+        if (e && (e.code === "auth/popup-blocked" || e.code === "auth/popup-closed-by-user")) return auth.signInWithRedirect(provider);
+        throw e;
+      });
+    } else if (kind === "guest") {
+      await auth.signInAnonymously();
+    } else if (kind === "pw-signin") {
+      if (!pw) return authErr({ code: "auth/wrong-password" });
+      await auth.signInWithEmailAndPassword(email, pw);
+    } else if (kind === "pw-create") {
+      if (!pw) return authErr({ code: "auth/weak-password" });
+      if (authMode === "upgrade" && auth.currentUser) {
+        const cred = firebase.auth.EmailAuthProvider.credential(email, pw);
+        await auth.currentUser.linkWithCredential(cred);
+        render();
+      } else await auth.createUserWithEmailAndPassword(email, pw);
+    } else if (kind === "magic") {
+      await auth.sendSignInLinkToEmail(email, { url: location.origin + location.pathname, handleCodeInApp: true });
+      try { localStorage.setItem("recall-auth-email", email); } catch (e) {}
+      return authInfo("Sign-in link sent — check " + email + " and open the link on this device.");
+    } else if (kind === "reset") {
+      await auth.sendPasswordResetEmail(email);
+      return authInfo("Password reset email sent to " + email + ".");
+    }
+    dlgAuth.close();
+  } catch (e) { authErr(e); }
+}
+document.getElementById("au-google").addEventListener("click", () => doAuth("google"));
+document.getElementById("au-guest").addEventListener("click", () => doAuth("guest"));
+document.getElementById("au-signin").addEventListener("click", () => doAuth("pw-signin"));
+document.getElementById("au-create").addEventListener("click", () => doAuth("pw-create"));
+document.getElementById("au-magic").addEventListener("click", e => { e.preventDefault(); doAuth("magic"); });
+document.getElementById("au-reset").addEventListener("click", e => { e.preventDefault(); doAuth("reset"); });
 
 // boot
 bootLocal();
@@ -397,9 +518,9 @@ function render() {
 }
 function banner() {
   if (window.FIREBASE_CONFIG && syncMode === "local" && window.firebase)
-    return `<div class="notice">This device isn't synced yet. <button class="primary" style="margin-left:8px" onclick="signIn()">Sign in with Google</button></div>`;
-  if (!window.FIREBASE_CONFIG && decks.size)
-    return "";
+    return `<div class="notice">This device isn't synced yet. <button class="primary" style="margin-left:8px" onclick="openAuth('signin')">Sign in</button></div>`;
+  if (window.FIREBASE_CONFIG && syncMode === "cloud" && fb && firebase.auth().currentUser?.isAnonymous)
+    return `<div class="notice">You're a guest — cards live only in this guest session. <button class="primary" style="margin-left:8px" onclick="openAuth('upgrade')">Create account</button></div>`;
   return "";
 }
 
@@ -754,8 +875,12 @@ function openSettings() {
   document.getElementById("st-new").value = meta.newPerSession ?? 15;
   const sync = document.getElementById("st-sync");
   if (!window.FIREBASE_CONFIG) sync.textContent = "Not configured — data stays on this device. (Firebase config can be added to enable sync.)";
-  else if (syncMode === "cloud") sync.innerHTML = `Synced via your Google account. <button class="ghost" onclick="firebase.auth().signOut();dlgSettings.close()">Sign out</button>`;
-  else sync.innerHTML = `<button class="primary" onclick="signIn()">Sign in with Google to sync</button>`;
+  else if (syncMode === "cloud") {
+    const u = firebase.auth().currentUser;
+    if (u && u.isAnonymous) sync.innerHTML = `Guest session — cards sync, but only this session can reach them. Signing out of a guest session loses them for good. <button class="primary" onclick="dlgSettings.close();openAuth('upgrade')">Create account</button> <button class="ghost" onclick="firebase.auth().signOut();dlgSettings.close()">Sign out</button>`;
+    else sync.innerHTML = `Synced as ${esc((u && (u.email || u.displayName)) || "your account")}. <button class="ghost" onclick="firebase.auth().signOut();dlgSettings.close()">Sign out</button>`;
+  }
+  else sync.innerHTML = `<button class="primary" onclick="openAuth('signin')">Sign in to sync</button>`;
   document.getElementById("st-install").hidden = !installPrompt;
   dlgSettings.showModal();
 }
