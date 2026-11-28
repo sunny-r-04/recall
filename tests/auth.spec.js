@@ -41,6 +41,7 @@ const FIREBASE_MOCK = `
   };
   window.__cloudDecks = window.__cloudDecks || {}; // tests may preset via init script
   window.__fsWrites = [];
+  const colListeners = [];
   function cloudSnap() {
     const e = Object.entries(window.__cloudDecks);
     return { empty: !e.length, forEach(cb) { e.forEach(([id, d]) => cb({ id, data: () => d })); } };
@@ -50,11 +51,17 @@ const FIREBASE_MOCK = `
       doc: (id) => ({
         collection: (p) => colMock(path + "/" + id + "/" + p),
         set: async (data) => { window.__fsWrites.push([path + "/" + id, data && data.name]); if (path.endsWith("decks")) window.__cloudDecks[id] = data; },
-        delete: async () => {},
+        delete: async () => {
+          window.__fsWrites.push(["delete:" + path + "/" + id]);
+          if (path.endsWith("decks")) { delete window.__cloudDecks[id]; colListeners.forEach(fn => fn(cloudSnap())); }
+        },
         onSnapshot: (cb) => { cb({ exists: false, data: () => null }); return () => {}; },
       }),
       get: async () => (path.endsWith("decks") ? cloudSnap() : { empty: true, forEach() {} }),
-      onSnapshot: (cb) => { cb(path.endsWith("decks") ? cloudSnap() : { forEach() {} }); return () => {}; },
+      onSnapshot: (cb) => {
+        if (path.endsWith("decks")) { colListeners.push(cb); cb(cloudSnap()); return () => { const i = colListeners.indexOf(cb); if (i >= 0) colListeners.splice(i, 1); }; }
+        cb({ forEach() {} }); return () => {};
+      },
     };
   }
   const dbMock = { enablePersistence: async () => {}, collection: colMock };
@@ -236,6 +243,34 @@ test("typing again clears a stale error", async ({ page }) => {
   await expect(page.locator("#au-err")).toBeVisible();
   await page.fill("#au-pw", "better-pass");
   await expect(page.locator("#au-err")).toBeHidden();
+});
+
+// ---------- erase all ----------
+
+test("Erase all deletes every cloud deck after a confirming click and leaves the welcome state", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__cloudDecks = {
+      old1: { name: "Old Java", cards: { c1: { f: "q", b: "a", state: "new", ease: 2.5, ivl: 0, due: 0, reps: 0, lapses: 0, step: 0, susp: false } } },
+      old2: { name: "Old Spring", cards: {} },
+    };
+  });
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await expect(page.locator(".deck")).toHaveCount(2);
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  await page.click("#st-erase");
+  // first click only arms
+  expect(await page.evaluate(() => Object.keys(window.__cloudDecks).length)).toBe(2);
+  await expect(page.locator("#st-erase")).toContainText(/Really|permanently/i);
+  await page.click("#st-erase");
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => Object.keys(window.__cloudDecks).length)).toBe(0);
+  const deletes = await page.evaluate(() => window.__fsWrites.filter(w => String(w[0]).startsWith("delete:")));
+  expect(deletes.length).toBeGreaterThanOrEqual(2);
+  await expect(page.locator("main h3", { hasText: "Welcome" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("recall-pwa-v1"))).toBeNull();
 });
 
 // ---------- polish ----------

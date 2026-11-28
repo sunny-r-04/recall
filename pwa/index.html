@@ -181,6 +181,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
   <div class="dlg-actions" style="justify-content:flex-start;margin-top:10px">
     <button class="ghost" id="st-export">Export backup</button>
     <button class="ghost" id="st-import">Import backup</button>
+    <button class="ghost danger" id="st-erase">Erase all cards</button>
     <input type="file" id="st-file" accept="application/json" hidden>
     <button class="ghost" id="st-install" hidden>Install app</button>
   </div>
@@ -223,7 +224,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "7";
+const APP_VERSION = "8";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -947,6 +948,27 @@ function openSettings() {
   document.getElementById("st-version").textContent = "Recall v" + APP_VERSION;
   dlgSettings.showModal();
 }
+let eraseArmed = false;
+document.getElementById("st-erase").onclick = async function () {
+  if (!eraseArmed) {
+    eraseArmed = true;
+    this.textContent = "Really erase? This permanently deletes every card, everywhere";
+    return;
+  }
+  eraseArmed = false; this.textContent = "Erase all cards"; this.disabled = true;
+  try {
+    if (syncMode === "cloud" && fb) {
+      const col = fb.db.collection("users").doc(fb.uid).collection("decks");
+      for (const id of [...decks.keys()]) { try { await col.doc(id).delete(); } catch (e) {} }
+      try { await fb.db.collection("users").doc(fb.uid).collection("meta").doc("app").delete(); } catch (e) {}
+    }
+    decks = new Map();
+    meta = { days: {}, goal: 30, mode: "simple", newPerSession: 15 };
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    setSync(syncMode === "cloud" ? "erased — synced" : "erased");
+  } finally { this.disabled = false; }
+  dlgSettings.close(); go("home");
+};
 let guestOutArmed = false;
 function guestSignOut(btn) {
   if (!guestOutArmed) {
@@ -959,7 +981,7 @@ function guestSignOut(btn) {
   firebase.auth().signOut();
   dlgSettings.close();
 }
-dlgSettings.addEventListener("close", () => { guestOutArmed = false; });
+dlgSettings.addEventListener("close", () => { guestOutArmed = false; eraseArmed = false; document.getElementById("st-erase").textContent = "Erase all cards"; });
 document.getElementById("st-save").onclick = () => {
   meta.mode = document.getElementById("st-mode").value;
   meta.goal = Math.max(5, +document.getElementById("st-goal").value || 30);
