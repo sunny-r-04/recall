@@ -223,7 +223,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "6";
+const APP_VERSION = "7";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -397,13 +397,11 @@ async function bootCloud() {
     fb = { auth, db, uid: user.uid };
     syncMode = "cloud";
     const col = db.collection("users").doc(user.uid).collection("decks");
-    const first = await col.get();
-    const cloudIds = new Set(); first.forEach(doc => cloudIds.add(doc.id));
-    if (decks.size) {
-      // push up any local deck the account doesn't have yet, instead of shadowing it
-      for (const [id, d] of decks) if (!cloudIds.has(id)) await col.doc(id).set(JSON.parse(JSON.stringify(d)));
-      if (first.empty) await db.collection("users").doc(user.uid).collection("meta").doc("app").set(JSON.parse(JSON.stringify(meta)));
-    }
+    // The cloud account is the single source of truth. The device copy is only a
+    // read cache and is never uploaded: with the sign-in gate, cards cannot be
+    // created while signed out, so any unsynced local decks are stale leftovers
+    // (e.g. from before a deliberate server-side wipe) and must not resurrect.
+    decks = new Map(); meta = { days: {}, goal: 30, mode: "simple", newPerSession: 15 };
     cloudUnsubs.push(col.onSnapshot(snap => {
       decks = new Map(); snap.forEach(doc => decks.set(doc.id, doc.data()));
       localSave(); loaded = true;

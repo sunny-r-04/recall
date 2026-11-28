@@ -293,20 +293,35 @@ test("guest sign-out requires a second confirming click", async ({ page }) => {
   expect(calls.filter(c => c[0] === "signout").length).toBe(1);
 });
 
-test("local decks merge up on sign-in instead of vanishing", async ({ page }) => {
+test("stale device data never resurrects into the cloud on sign-in", async ({ page }) => {
+  // the account was wiped server-side; this device still has an old local copy
   await page.addInitScript(() => {
     window.__cloudDecks = { cloudd: { name: "Cloud Deck", cards: {} } };
-    try { localStorage.setItem("recall-pwa-v1", JSON.stringify({ decks: { locald: { name: "Local Deck", cards: {} } }, meta: {} })); } catch (e) {}
+    try { localStorage.setItem("recall-pwa-v1", JSON.stringify({ decks: { locald: { name: "Stale Old Deck", cards: {} } }, meta: {} })); } catch (e) {}
+  });
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.waitForTimeout(300);
+  const writes = await page.evaluate(() => window.__fsWrites.filter(w => w[0].includes("decks/")));
+  expect(writes.length).toBe(0); // nothing uploaded — cloud is the source of truth
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await expect(page.locator(".deck", { hasText: "Cloud Deck" })).toBeVisible();
+  await expect(page.locator(".deck", { hasText: "Stale Old Deck" })).toHaveCount(0);
+});
+
+test("empty cloud account stays empty after sign-in despite stale device data", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__cloudDecks = {};
+    try { localStorage.setItem("recall-pwa-v1", JSON.stringify({ decks: { locald: { name: "Stale Old Deck", cards: {} } }, meta: {} })); } catch (e) {}
   });
   await open(page);
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.click("#au-google");
   await page.waitForTimeout(300);
   const writes = await page.evaluate(() => window.__fsWrites);
-  expect(writes.some(w => w[0].includes("decks/locald"))).toBe(true); // local pushed up
-  await page.goto(page.url().split("#")[0] + "#decks");
-  await expect(page.locator(".deck", { hasText: "Local Deck" })).toBeVisible();
-  await expect(page.locator(".deck", { hasText: "Cloud Deck" })).toBeVisible();
+  expect(writes.length).toBe(0);
+  await expect(page.locator("main h3", { hasText: "Welcome" })).toBeVisible();
 });
 
 test("guest upgrade updates the UI without a reload", async ({ page }) => {
