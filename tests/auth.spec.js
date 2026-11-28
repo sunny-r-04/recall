@@ -1,4 +1,4 @@
-// @ts-check
+﻿// @ts-check
 // Auth flows of the PWA, against a recording mock of the Firebase compat SDK
 // (bootCloud skips loading the real SDK when window.firebase pre-exists).
 const { test, expect } = require("@playwright/test");
@@ -281,7 +281,7 @@ test("a review writes only that card as a field update, never the whole deck", a
   await open(page);
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.click("#au-google");
-  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: /Start studying/ }).click();
   await page.getByRole("button", { name: "Show answer" }).click();
   await page.evaluate(() => { window.__fsWrites.length = 0; });
   await page.locator(".answers .got").click();
@@ -299,7 +299,7 @@ test("concurrent per-card updates from two sources don't clobber each other", as
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.click("#au-google");
   // this device reviews c1 while "another device" bumps c2 directly in the store
-  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: /Start studying/ }).click();
   await page.getByRole("button", { name: "Show answer" }).click();
   await page.evaluate(() => { window.__cloudDecks.deckA.cards.c2.reps = 99; });
   await page.locator(".answers .got").click();
@@ -334,7 +334,7 @@ test("daily history is pruned so meta cannot grow unbounded", async ({ page }) =
   await open(page);
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.click("#au-google");
-  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: /Start studying/ }).click();
   await page.getByRole("button", { name: "Show answer" }).click();
   await page.locator(".answers .got").click();
   await page.waitForTimeout(2200); // meta save debounce
@@ -437,7 +437,7 @@ test("stale device data never resurrects into the cloud on sign-in", async ({ pa
   await page.click("#au-google");
   await page.waitForTimeout(300);
   const writes = await page.evaluate(() => window.__fsWrites.filter(w => w[0].includes("decks/")));
-  expect(writes.length).toBe(0); // nothing uploaded — cloud is the source of truth
+  expect(writes.length).toBe(0); // nothing uploaded â€” cloud is the source of truth
   await page.goto(page.url().split("#")[0] + "#decks");
   await expect(page.locator(".deck", { hasText: "Cloud Deck" })).toBeVisible();
   await expect(page.locator(".deck", { hasText: "Stale Old Deck" })).toHaveCount(0);
@@ -462,7 +462,7 @@ test("guest upgrade updates the UI without a reload", async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.click("#au-guest");
   await page.getByRole("button", { name: "Create account" }).first().click();
-  await page.click("#au-google"); // upgrade via Google link — path that forgot to re-render
+  await page.click("#au-google"); // upgrade via Google link â€” path that forgot to re-render
   await expect(page.locator("#dlg-auth")).toBeHidden();
   await expect(page.locator(".notice", { hasText: "guest" })).toHaveCount(0);
   await page.locator("nav.top button[aria-label='Settings']").click();
@@ -481,3 +481,4 @@ test("sign out lands on the gate with a fresh sign-in offer", async ({ page }) =
   await expect(page.locator("#gate")).toBeVisible();
   await expect(page.locator("#gate button", { hasText: "Sign in" })).toBeVisible();
 });
+

@@ -1,4 +1,4 @@
-// @ts-check
+﻿// @ts-check
 // Smoke tests for the PWA build (localStorage persistence, no claude.ai runtime).
 const { test, expect } = require("@playwright/test");
 const path = require("path");
@@ -50,7 +50,7 @@ test("PWA deck options sit behind the menu button", async ({ page }) => {
 
 test("PWA study session persists to localStorage", async ({ page }) => {
   await open(page, seedState());
-  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: /Start studying/ }).click();
   await expect(page.locator("nav.tabs")).toHaveAttribute("hidden", ""); // immersive mode
   await page.getByRole("button", { name: "Show answer" }).click();
   await page.locator(".answers .got").click();
@@ -80,7 +80,7 @@ test("PWA rewards: XP for reviews, bonus on daily quest completion", async ({ pa
   s.decks.java.cards = {};
   for (let i = 0; i < 5; i++) s.decks.java.cards["c" + i] = { f: "q" + i, b: "a", state: "review", ease: 2.5, ivl: 5, due: Date.now() - 60000, reps: 1, lapses: 0, step: 0, susp: false };
   await open(page, s);
-  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: /Start studying/ }).click();
   for (let i = 0; i < 5; i++) {
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.locator(".answers .got").click();
@@ -113,3 +113,4 @@ test("manifest and sw are well-formed and referenced", async ({ page }) => {
   await open(page, seedState());
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "manifest.webmanifest");
 });
+
