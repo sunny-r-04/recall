@@ -224,7 +224,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "8";
+const APP_VERSION = "9";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -331,6 +331,24 @@ async function saveDeck(id, snapshot) {
     catch (e) { setSync("offline — will sync"); }
   }
 }
+// Precision write: one card travels as a field update, so concurrent reviews of
+// different cards on different devices merge instead of last-writer-wins clobbering
+// (and each review costs bytes for one card, not the whole deck).
+async function persistCard(deckId, cid) {
+  localSave();
+  if (syncMode !== "cloud" || !fb) return;
+  const ref = fb.db.collection("users").doc(fb.uid).collection("decks").doc(deckId);
+  const card = decks.get(deckId) && decks.get(deckId).cards[cid];
+  try {
+    if (card === undefined) await ref.update({ ["cards." + cid]: firebase.firestore.FieldValue.delete() });
+    else await ref.update({ ["cards." + cid]: JSON.parse(JSON.stringify(card)) });
+    setSync("synced");
+  } catch (e) {
+    // deck doc missing (first card of a deck created offline): write it whole
+    try { await ref.set(JSON.parse(JSON.stringify(decks.get(deckId)))); setSync("synced"); }
+    catch (e2) { setSync("offline — will sync"); }
+  }
+}
 async function deleteDeckDoc(id) {
   localSave();
   if (syncMode === "cloud" && fb) { try { await fb.db.collection("users").doc(fb.uid).collection("decks").doc(id).delete(); } catch (e) {} }
@@ -338,6 +356,12 @@ async function deleteDeckDoc(id) {
 function queueMetaSave() {
   clearTimeout(metaTimer);
   metaTimer = setTimeout(async () => {
+    // bound the daily-history map: keep the most recent 400 days
+    const dayKeys = Object.keys(meta.days || {});
+    if (dayKeys.length > 400) {
+      dayKeys.sort(); // ISO date keys sort chronologically
+      for (const k of dayKeys.slice(0, dayKeys.length - 400)) delete meta.days[k];
+    }
     localSave();
     if (syncMode === "cloud" && fb) {
       try { await fb.db.collection("users").doc(fb.uid).collection("meta").doc("app").set(JSON.parse(JSON.stringify(meta))); } catch (e) {}
@@ -717,8 +741,9 @@ async function addCard() {
     await saveDeck(deckId);
   }
   const d = decks.get(deckId); if (!d) return;
-  d.cards["c" + Date.now()] = { f: esc(f).replace(/\n/g, "<br>"), b: esc(b).replace(/\n/g, "<br>"), state: "new", ease: 2.5, ivl: 0, due: 0, reps: 0, lapses: 0, step: 0, susp: false };
-  await saveDeck(deckId);
+  const cid = "c" + Date.now();
+  d.cards[cid] = { f: esc(f).replace(/\n/g, "<br>"), b: esc(b).replace(/\n/g, "<br>"), state: "new", ease: 2.5, ivl: 0, due: 0, reps: 0, lapses: 0, step: 0, susp: false };
+  await persistCard(deckId, cid);
   if (!document.querySelector(`#add-deck option[value="${deckId}"]`)) { deckOpen = deckId; renderAdd(); }
   else { document.getElementById("add-front").value = ""; document.getElementById("add-back").value = ""; document.getElementById("add-front").focus(); }
   document.getElementById("add-msg").textContent = "Saved ✓ — add another";
@@ -781,11 +806,11 @@ document.getElementById("ec-save").onclick = async () => {
   c.b = esc(document.getElementById("ec-back").value.trim()).replace(/\n/g, "<br>");
   const newDeckId = document.getElementById("ec-deck").value;
   if (newDeckId !== deckId && decks.has(newDeckId)) {
-    const src = decks.get(deckId), dst = decks.get(newDeckId);
-    delete src.cards[cid];
-    dst.cards[cid] = c;
-    await saveDeck(deckId, src); await saveDeck(newDeckId, dst);
-  } else await saveDeck(deckId);
+    delete decks.get(deckId).cards[cid];
+    decks.get(newDeckId).cards[cid] = c;
+    await persistCard(deckId, cid);     // field delete from the old deck
+    await persistCard(newDeckId, cid);  // field add to the new one
+  } else await persistCard(deckId, cid);
   dlgCard.close(); render();
 };
 let delArmed = false;
@@ -794,7 +819,7 @@ document.getElementById("ec-del").onclick = async function () {
   delArmed = false; this.textContent = "Delete";
   if (!editRef) return;
   delete decks.get(editRef.deckId)?.cards?.[editRef.cid];
-  await saveDeck(editRef.deckId);
+  await persistCard(editRef.deckId, editRef.cid);
   dlgCard.close(); render();
 };
 dlgCard.addEventListener("close", () => { delArmed = false; document.getElementById("ec-del").textContent = "Delete"; });
@@ -889,7 +914,7 @@ async function grade(g) {
   meta.days = meta.days || {}; meta.days[k] = (meta.days[k] || 0) + 1;
   queueMetaSave();
   render();
-  await saveDeck(item.deck);
+  await persistCard(item.deck, item.cid);
 }
 function endSession() { session = null; go("home"); }
 document.addEventListener("keydown", e => {

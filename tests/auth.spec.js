@@ -44,18 +44,39 @@ const FIREBASE_MOCK = `
   const colListeners = [];
   function cloudSnap() {
     const e = Object.entries(window.__cloudDecks);
-    return { empty: !e.length, forEach(cb) { e.forEach(([id, d]) => cb({ id, data: () => d })); } };
+    return { empty: !e.length, forEach(cb) { e.forEach(([id, d]) => cb({ id, data: () => JSON.parse(JSON.stringify(d)) })); } };
   }
   function colMock(path) {
     return {
       doc: (id) => ({
         collection: (p) => colMock(path + "/" + id + "/" + p),
-        set: async (data) => { window.__fsWrites.push([path + "/" + id, data && data.name]); if (path.endsWith("decks")) window.__cloudDecks[id] = data; },
+        set: async (data) => {
+          window.__fsWrites.push([path + "/" + id, data && data.name]);
+          if (path.endsWith("decks")) window.__cloudDecks[id] = data;
+          if (path.endsWith("meta")) window.__cloudMeta = JSON.parse(JSON.stringify(data));
+        },
+        update: async (fields) => {
+          window.__fsWrites.push(["update:" + path + "/" + id, Object.keys(fields)]);
+          if (!path.endsWith("decks")) return;
+          const doc = window.__cloudDecks[id];
+          if (!doc) { const e = new Error("missing"); e.code = "not-found"; throw e; }
+          for (const [k, v] of Object.entries(fields)) {
+            const parts = k.split(".");
+            let t = doc;
+            for (let i = 0; i < parts.length - 1; i++) t = t[parts[i]] = t[parts[i]] || {};
+            if (v && v.__deleteSentinel) delete t[parts[parts.length - 1]];
+            else t[parts[parts.length - 1]] = JSON.parse(JSON.stringify(v));
+          }
+          colListeners.forEach(fn => fn(cloudSnap()));
+        },
         delete: async () => {
           window.__fsWrites.push(["delete:" + path + "/" + id]);
           if (path.endsWith("decks")) { delete window.__cloudDecks[id]; colListeners.forEach(fn => fn(cloudSnap())); }
         },
-        onSnapshot: (cb) => { cb({ exists: false, data: () => null }); return () => {}; },
+        onSnapshot: (cb) => {
+          if (path.endsWith("meta")) { cb({ exists: !!window.__cloudMeta, data: () => window.__cloudMeta }); return () => {}; }
+          cb({ exists: false, data: () => null }); return () => {};
+        },
       }),
       get: async () => (path.endsWith("decks") ? cloudSnap() : { empty: true, forEach() {} }),
       onSnapshot: (cb) => {
@@ -71,7 +92,7 @@ const FIREBASE_MOCK = `
       GoogleAuthProvider: class {},
       EmailAuthProvider: { credential: (e, p) => ({ e, p }) },
     }),
-    firestore: Object.assign(() => dbMock, {}),
+    firestore: Object.assign(() => dbMock, { FieldValue: { delete: () => ({ __deleteSentinel: true }) } }),
   };
 `;
 
@@ -243,6 +264,83 @@ test("typing again clears a stale error", async ({ page }) => {
   await expect(page.locator("#au-err")).toBeVisible();
   await page.fill("#au-pw", "better-pass");
   await expect(page.locator("#au-err")).toBeHidden();
+});
+
+// ---------- storage precision (DDIA/Firestore: small writes, no LWW clobber) ----------
+
+function twoCardDeck() {
+  const now = Date.now();
+  return { deckA: { name: "A", cards: {
+    c1: { f: "due now", b: "x", state: "review", ease: 2.5, ivl: 10, due: now - 60000, reps: 3, lapses: 0, step: 0, susp: false },
+    c2: { f: "other card", b: "y", state: "review", ease: 2.5, ivl: 10, due: now + 999999999, reps: 3, lapses: 0, step: 0, susp: false },
+  } } };
+}
+
+test("a review writes only that card as a field update, never the whole deck", async ({ page }) => {
+  await page.addInitScript(d => { window.__cloudDecks = d; }, twoCardDeck());
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.evaluate(() => { window.__fsWrites.length = 0; });
+  await page.locator(".answers .got").click();
+  await page.waitForTimeout(300);
+  const writes = await page.evaluate(() => window.__fsWrites);
+  const deckWrites = writes.filter(w => String(w[0]).includes("decks/deckA"));
+  expect(deckWrites.length).toBe(1);
+  expect(String(deckWrites[0][0])).toContain("update:");
+  expect(deckWrites[0][1]).toEqual(["cards.c1"]); // only the reviewed card travels
+});
+
+test("concurrent per-card updates from two sources don't clobber each other", async ({ page }) => {
+  await page.addInitScript(d => { window.__cloudDecks = d; }, twoCardDeck());
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  // this device reviews c1 while "another device" bumps c2 directly in the store
+  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.evaluate(() => { window.__cloudDecks.deckA.cards.c2.reps = 99; });
+  await page.locator(".answers .got").click();
+  await page.waitForTimeout(300);
+  const after = await page.evaluate(() => window.__cloudDecks.deckA.cards);
+  expect(after.c1.reps).toBe(4);   // our review landed
+  expect(after.c2.reps).toBe(99);  // the other device's change survived
+});
+
+test("deleting a card removes exactly that field from the cloud doc", async ({ page }) => {
+  await page.addInitScript(d => { window.__cloudDecks = d; }, twoCardDeck());
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await page.click(".deck:has-text('A')");
+  await page.click(".rowitem:has-text('other card')");
+  await page.click("#ec-del"); await page.click("#ec-del");
+  await page.waitForTimeout(300);
+  const cards = await page.evaluate(() => Object.keys(window.__cloudDecks.deckA.cards));
+  expect(cards).toEqual(["c1"]);
+});
+
+test("daily history is pruned so meta cannot grow unbounded", async ({ page }) => {
+  const days = {};
+  for (let i = 0; i < 500; i++) {
+    const d = new Date(Date.now() - i * 86400000);
+    days[d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")] = 5;
+  }
+  await page.addInitScript(d => { window.__cloudDecks = d; }, twoCardDeck());
+  await page.addInitScript(d => { window.__cloudMeta = { days: d, goal: 30, mode: "simple", newPerSession: 15 }; }, days);
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.getByRole("button", { name: /Study everything due/ }).click();
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.locator(".answers .got").click();
+  await page.waitForTimeout(2200); // meta save debounce
+  const kept = await page.evaluate(() => Object.keys((window.__cloudMeta && window.__cloudMeta.days) || {}).length);
+  expect(kept).toBeLessThanOrEqual(400);
+  expect(kept).toBeGreaterThan(300);
 });
 
 // ---------- erase all ----------
