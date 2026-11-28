@@ -38,9 +38,11 @@ img { max-width: 100%; }
   display: flex; flex-direction: column;
 }
 h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; margin: 0; }
-button { font: inherit; cursor: pointer; border: none; border-radius: 10px; background: var(--surface2); color: var(--ink); padding: 9px 15px; }
+button { font: inherit; cursor: pointer; border: none; border-radius: 12px; background: var(--surface2); color: var(--ink); padding: 9px 15px; transition: transform .08s, filter .15s; }
+button:active { transform: scale(.97); }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover { filter: brightness(1.08); }
 button.ghost { background: transparent; border: 1px solid var(--line); }
 input, textarea, select { font: inherit; width: 100%; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
 textarea { min-height: 72px; resize: vertical; }
@@ -70,6 +72,10 @@ main { flex: 1; display: flex; flex-direction: column; }
 .hero { display: flex; align-items: center; gap: 18px; padding: 18px 16px; }
 .ring { position: relative; width: 92px; height: 92px; flex: none; }
 .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring svg circle:last-child { transition: stroke-dashoffset .9s cubic-bezier(.22,1,.36,1); }
+.hero.tappable { cursor: pointer; transition: border-color .15s, transform .08s; }
+.hero.tappable:hover { border-color: var(--accent); }
+.hero.tappable:active { transform: scale(.99); }
 .ring .num { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-head); font-weight: 700; font-size: 20px; }
 .hero .info { min-width: 0; }
 .hero .big { font-size: 17px; font-weight: 600; font-family: var(--font-head); }
@@ -78,8 +84,10 @@ main { flex: 1; display: flex; flex-direction: column; }
 .chip.hot { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .cta { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 .cta button { padding: 12px 18px; border-radius: 12px; }
-.deck { display: flex; align-items: center; gap: 12px; padding: 13px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; cursor: pointer; }
+.deck { display: flex; align-items: center; gap: 12px; padding: 15px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 9px; cursor: pointer; transition: border-color .15s, transform .08s; }
 .deck:hover { border-color: var(--accent); }
+.deck:active { transform: scale(.99); }
+.deck::after { content: "›"; color: var(--muted); font-size: 18px; flex: none; }
 .deck .nm { flex: 1; min-width: 0; }
 .deck .nm .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-track { height: 5px; border-radius: 3px; background: var(--surface2); margin-top: 6px; overflow: hidden; }
@@ -89,10 +97,19 @@ main { flex: 1; display: flex; flex-direction: column; }
 .study-top { display: flex; align-items: center; gap: 10px; padding: 14px 0 6px; }
 .progress-line { flex: 1; height: 5px; border-radius: 3px; background: var(--surface2); overflow: hidden; }
 .progress-line > div { height: 100%; background: var(--accent); transition: width .25s; }
-.qcard { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 26px 20px; margin-top: 14px; min-height: 200px; font-size: 18px; line-height: 1.55; overflow-wrap: anywhere; }
-.qcard .divider { border: none; border-top: 1px dashed var(--line); margin: 18px 0; }
-.qcard .side-label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; font-weight: 600; }
+.qcard { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 30px 22px; margin-top: 14px; min-height: 230px; font-size: 20px; line-height: 1.6; overflow-wrap: anywhere; box-shadow: 0 2px 12px rgba(0,0,0,.05); }
+.qcard .divider { border: none; border-top: 1px dashed var(--line); margin: 20px 0; }
+.qcard .side-label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
+.qcard .answer-part { animation: rise .3s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .answers { display: flex; gap: 10px; margin-top: 16px; }
+@media (max-width: 699.5px) {
+  main.studying .answers {
+    position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)); margin: 0; z-index: 18;
+  }
+  main.studying { padding-bottom: 96px; }
+}
 .answers button { flex: 1; padding: 14px 6px; border-radius: 12px; font-weight: 600; font-size: 15px; }
 .answers button small { display: block; font-weight: 400; font-size: 11px; opacity: .75; margin-top: 2px; }
 .answers .forgot { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
@@ -126,7 +143,19 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 .section-head h2 { font-size: 16px; flex: 1; }
 .fab-add { position: fixed; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 19; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 26px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 @media (min-width: 700px) { .fab-add { display: none; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* toast */
+#toast { position: fixed; left: 50%; transform: translateX(-50%) translateY(20px); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 40; }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* confetti */
+.confetti { position: fixed; top: -12px; width: 9px; height: 14px; border-radius: 2px; z-index: 50; pointer-events: none; animation: drop 1.6s ease-in forwards; }
+@keyframes drop { to { transform: translateY(105vh) rotate(540deg); opacity: .9; } }
+/* deck actions menu */
+.menu-row { display: flex; gap: 8px; width: 100%; margin-top: 8px; animation: rise .2s ease both; }
+.done-wrap .stats-line { display: flex; gap: 10px; justify-content: center; margin: 14px 0 4px; flex-wrap: wrap; }
+.done-wrap .mini-stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 18px; }
+.done-wrap .mini-stat .v { font-family: var(--font-head); font-weight: 700; font-size: 20px; }
+.done-wrap .mini-stat .l { font-size: 11.5px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } .confetti { display: none; } }
 </style>
 </head>
 <body>
@@ -152,6 +181,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
   <button data-nav="stats"><span class="ic">📈</span>Stats</button>
 </nav>
 <button class="fab-add" onclick="go('add')" aria-label="Add card">+</button>
+<div id="toast" role="status"></div>
 
 <dialog id="dlg-card">
   <h3 id="dlg-card-title">Edit card</h3>
@@ -224,7 +254,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "9";
+const APP_VERSION = "10";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -267,6 +297,37 @@ function fmtIvl(ms) {
   if (d < 30) return d + "d"; if (d < 365) return Math.round(d / 30) + "mo"; return (d/365).toFixed(1).replace(/\.0$/,"") + "y";
 }
 function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "deck"; }
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function confetti() {
+  const colors = ["#0e7e74", "#35b3a7", "#e09a3f", "#4f8cff", "#e0565e"];
+  for (let i = 0; i < 36; i++) {
+    const p = document.createElement("i");
+    p.className = "confetti";
+    p.style.left = Math.random() * 100 + "vw";
+    p.style.background = colors[i % colors.length];
+    p.style.animationDelay = (Math.random() * .4) + "s";
+    p.style.animationDuration = (1.2 + Math.random() * .9) + "s";
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 2600);
+  }
+}
+function fmtClock(ms) { const d = new Date(ms); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+function nextDueAt(deckId) {
+  let min = null;
+  for (const [id, d] of decks) {
+    if (deckId && id !== deckId) continue;
+    for (const c of Object.values(d.cards)) {
+      if (c.susp || c.state === "new") continue;
+      if (min === null || c.due < min) min = c.due;
+    }
+  }
+  return min;
+}
 
 // ---------- scheduler ----------
 function schedule(c, g, now) {
@@ -577,9 +638,10 @@ function render() {
   // auth gate: with sync configured, the app is only usable signed in (guest counts)
   const gated = !!(window.FIREBASE_CONFIG && window.firebase);
   const locked = gated && !authUser;
-  document.querySelector("nav.tabs").hidden = locked;
-  document.querySelector(".fab-add").hidden = locked;
+  document.querySelector("nav.tabs").hidden = locked || !!session;
+  document.querySelector(".fab-add").hidden = locked || !!session;
   document.querySelector("nav.top").hidden = locked;
+  main.classList.toggle("studying", !!session);
   if (locked) { session = null; return renderGate(); }
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("on", b.dataset.nav === route && !session));
   if (session) return renderStudy();
@@ -624,7 +686,7 @@ function renderHome() {
     <div class="cta"><button class="primary" onclick="go('add')">Add a card</button>
     <button class="ghost" onclick="openSettings();document.getElementById('st-import').focus()">Import backup</button></div></div>`;
   else body = `
-    <div class="panel hero" style="margin-top:14px">
+    <div class="panel hero ${c.due + Math.min(c.nw, meta.newPerSession) ? "tappable" : ""}" style="margin-top:14px" ${c.due + Math.min(c.nw, meta.newPerSession) ? `onclick="startSession(null)" role="button" tabindex="0" aria-label="Start studying"` : ""}>
       <div class="ring">
         <svg viewBox="0 0 92 92" aria-hidden="true">
           <circle cx="46" cy="46" r="40" fill="none" stroke="var(--surface2)" stroke-width="8"/>
@@ -666,7 +728,10 @@ function attentionDecks() {
     .map(([id, d]) => ({ id, d, c: countsFor([id]) }))
     .filter(x => x.c.due > 0)
     .sort((a, b) => b.c.due - a.c.due).slice(0, 4);
-  if (!rows.length) return `<p class="muted">Nothing due right now. Nice. ✨</p>`;
+  if (!rows.length) {
+    const next = nextDueAt(null);
+    return `<p class="muted">Nothing due right now. Nice. ✨${next ? `<br>Next cards ready ${next - Date.now() < DAY ? "at " + fmtClock(next) : "in " + fmtIvl(next - Date.now())}.` : ""}</p>`;
+  }
   return rows.map(x => deckRow(x.id, x.d, x.c)).join("");
 }
 function deckRow(id, d, c) {
@@ -696,8 +761,11 @@ function renderDeckDetail() {
     <div class="section-head">
       <button class="ghost" onclick="go('decks')" aria-label="Back">←</button>
       <h2>${esc(d.name)}</h2>
+      <button class="ghost" onclick="document.getElementById('deck-menu').hidden = !document.getElementById('deck-menu').hidden" aria-label="Deck options">⋯</button>
+    </div>
+    <div class="menu-row" id="deck-menu" hidden>
       <button class="ghost" onclick="renameDeck('${deckOpen}')">Rename</button>
-      <button class="ghost danger" onclick="deleteDeck('${deckOpen}')">Delete</button>
+      <button class="ghost danger" onclick="deleteDeck('${deckOpen}')">Delete deck</button>
     </div>
     <div class="chips" style="margin-bottom:10px"><span class="chip">${c.rv} due</span><span class="chip">${c.lr} learning</span><span class="chip">${c.nw} new</span><span class="chip">${c.total} total</span></div>
     <div class="cta" style="margin:4px 0 14px"><button class="primary" onclick="startSession('${deckOpen}')" ${c.due + Math.min(c.nw, meta.newPerSession) ? "" : "disabled"}>▶ Study this deck</button></div>
@@ -747,6 +815,7 @@ async function addCard() {
   if (!document.querySelector(`#add-deck option[value="${deckId}"]`)) { deckOpen = deckId; renderAdd(); }
   else { document.getElementById("add-front").value = ""; document.getElementById("add-back").value = ""; document.getElementById("add-front").focus(); }
   document.getElementById("add-msg").textContent = "Saved ✓ — add another";
+  toast("Card saved ✓");
 }
 function newDeck() {
   const name = (document.getElementById("nd-name")?.value || "").trim();
@@ -845,7 +914,7 @@ function buildQueue(deckId) {
 function startSession(deckId) {
   const q = buildQueue(deckId);
   if (!q.length) return;
-  session = { deckId, revealed: false, done: 0, startTotal: q.length, label: deckId ? decks.get(deckId).name : "Everything due" };
+  session = { deckId, revealed: false, done: 0, correct: 0, startedAt: Date.now(), celebrated: false, startTotal: q.length, label: deckId ? decks.get(deckId).name : "Everything due" };
   render();
 }
 function currentItem() {
@@ -857,10 +926,20 @@ function renderStudy() {
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.remove("on"));
   if (!item) {
     const soonest = soonestLearning(session.deckId);
+    const mins = Math.max(1, Math.round((Date.now() - session.startedAt) / 60000));
+    const acc = session.done ? Math.round(100 * session.correct / session.done) : 0;
+    const streak = calcStreak();
+    if (session.done > 0 && !session.celebrated) { session.celebrated = true; confetti(); }
     main.innerHTML = `<div class="study-top"><button class="ghost" onclick="endSession()">✕</button><div class="progress-line"><div style="width:100%"></div></div></div>
       <div class="done-wrap"><div class="emoji">🎉</div><h2 style="margin:10px 0 6px">Session complete</h2>
-      <p class="muted">${session.done} card${session.done === 1 ? "" : "s"} reviewed in “${esc(session.label)}”.</p>
-      ${soonest ? `<p class="muted">Next learning card in ${fmtIvl(Math.max(0, soonest - Date.now()))} · <a href="#" style="color:var(--accent)" onclick="render();return false">check again</a></p>` : ""}
+      <p class="muted">“${esc(session.label)}” — well done.</p>
+      <div class="stats-line">
+        <div class="mini-stat"><div class="v">${session.done}</div><div class="l">cards</div></div>
+        <div class="mini-stat"><div class="v">${acc}%</div><div class="l">got it</div></div>
+        <div class="mini-stat"><div class="v">${mins}m</div><div class="l">time</div></div>
+        ${streak ? `<div class="mini-stat"><div class="v">🔥 ${streak}</div><div class="l">day streak</div></div>` : ""}
+      </div>
+      ${soonest ? `<p class="muted" style="font-size:13px">Next learning card in ${fmtIvl(Math.max(0, soonest - Date.now()))} · <a href="#" style="color:var(--accent)" onclick="render();return false">check again</a></p>` : ""}
       <div class="cta" style="justify-content:center"><button class="primary" onclick="endSession()">Done</button></div></div>`;
     return;
   }
@@ -892,7 +971,7 @@ function renderStudy() {
     <div class="muted" style="font-size:12px;margin-top:4px">${esc(session.label)} · <span class="pill ${c.state}">${c.state}</span></div>
     <div class="qcard">
       <div class="side-label">Question</div>${sanitize(c.f)}
-      ${session.revealed ? `<hr class="divider"><div class="side-label">Answer</div>${sanitize(c.b)}` : ""}
+      ${session.revealed ? `<div class="answer-part"><hr class="divider"><div class="side-label">Answer</div>${sanitize(c.b)}</div>` : ""}
     </div>${buttons}`;
 }
 function soonestLearning(deckId) {
@@ -909,9 +988,11 @@ async function grade(g) {
   const c = decks.get(item.deck).cards[item.cid];
   schedule(c, g, Date.now());
   c.reps = (c.reps || 0) + 1;
-  session.done++; session.revealed = false;
+  session.done++; if (g >= 3) session.correct++;
+  session.revealed = false;
   const k = todayKey();
   meta.days = meta.days || {}; meta.days[k] = (meta.days[k] || 0) + 1;
+  if (meta.days[k] === (meta.goal || 30)) { toast("Daily goal reached! 🎉"); confetti(); }
   queueMetaSave();
   render();
   await persistCard(item.deck, item.cid);

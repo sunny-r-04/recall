@@ -38,9 +38,20 @@ test("PWA empty state offers add and import", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Import backup" })).toBeVisible();
 });
 
+test("PWA deck options sit behind the menu button", async ({ page }) => {
+  await open(page, seedState());
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await page.click(".deck:has-text('Java')");
+  await expect(page.locator("#deck-menu")).toBeHidden();
+  await page.click("button[aria-label='Deck options']");
+  await expect(page.locator("#deck-menu button", { hasText: "Rename" })).toBeVisible();
+  await expect(page.locator("#deck-menu button", { hasText: "Delete deck" })).toBeVisible();
+});
+
 test("PWA study session persists to localStorage", async ({ page }) => {
   await open(page, seedState());
   await page.getByRole("button", { name: /Study everything due/ }).click();
+  await expect(page.locator("nav.tabs")).toHaveAttribute("hidden", ""); // immersive mode
   await page.getByRole("button", { name: "Show answer" }).click();
   await page.locator(".answers .got").click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("recall-pwa-v1")));

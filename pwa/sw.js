@@ -1,5 +1,5 @@
 // Recall service worker: cache-first app shell so the app opens offline.
-const CACHE = "recall-v9";
+const CACHE = "recall-v10";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "firebase-config.js", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {
