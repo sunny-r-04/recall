@@ -198,8 +198,14 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
     <button class="ghost" id="au-guest">Continue as guest</button>
   </div>
   <div class="muted" style="text-align:center;font-size:12px;margin:14px 0 2px">— or use email —</div>
-  <label>Email</label><input type="email" id="au-email" autocomplete="email">
-  <label id="au-pw-label">Password</label><input type="password" id="au-pw" autocomplete="current-password">
+  <label for="au-email">Email</label><input type="email" id="au-email" autocomplete="email">
+  <label for="au-pw" id="au-pw-label">Password</label>
+  <div style="position:relative">
+    <input type="password" id="au-pw" autocomplete="current-password" style="padding-right:42px">
+    <button type="button" id="au-pw-eye" aria-label="Show password"
+      style="position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;padding:6px 8px"
+      onclick="const p=document.getElementById('au-pw');p.type=p.type==='password'?'text':'password';this.textContent=p.type==='password'?'👁':'🙈'">👁</button>
+  </div>
   <div id="au-err" class="notice offline" hidden style="margin-top:10px"></div>
   <div id="au-info" class="notice" hidden style="margin-top:10px"></div>
   <div class="dlg-actions" style="justify-content:flex-start">
@@ -227,6 +233,7 @@ let loaded = false, syncMode = "local"; // local | cloud
 let route = "home", deckOpen = null, session = null, metaTimer = null;
 let fb = null; // {auth, db, uid}
 let installPrompt = null;
+let hadCloudUser = false, cloudUnsubs = [];
 
 const main = document.getElementById("main");
 const dlgCard = document.getElementById("dlg-card");
@@ -371,24 +378,36 @@ async function bootCloud() {
     }
   } catch (e) { setSync("sign-in link invalid or expired"); }
   auth.onAuthStateChanged(async user => {
-    if (!user) { syncMode = "local"; setSync(""); render(); return; }
+    if (!user) {
+      cloudUnsubs.forEach(u => { try { u(); } catch (e) {} }); cloudUnsubs = [];
+      if (hadCloudUser) {
+        // leaving an account: wipe its cards from this device
+        hadCloudUser = false; fb = null;
+        decks = new Map();
+        meta = { days: {}, goal: 30, mode: "simple", newPerSession: 15 };
+        try { localStorage.removeItem(LS_KEY); } catch (e) {}
+      }
+      syncMode = "local"; setSync(""); render(); return;
+    }
+    hadCloudUser = true;
     fb = { auth, db, uid: user.uid };
     syncMode = "cloud";
     const col = db.collection("users").doc(user.uid).collection("decks");
     const first = await col.get();
-    if (first.empty && decks.size) {
-      // first sign-in on a device that already has data: push it up
-      for (const [id, d] of decks) await col.doc(id).set(JSON.parse(JSON.stringify(d)));
-      await db.collection("users").doc(user.uid).collection("meta").doc("app").set(JSON.parse(JSON.stringify(meta)));
+    const cloudIds = new Set(); first.forEach(doc => cloudIds.add(doc.id));
+    if (decks.size) {
+      // push up any local deck the account doesn't have yet, instead of shadowing it
+      for (const [id, d] of decks) if (!cloudIds.has(id)) await col.doc(id).set(JSON.parse(JSON.stringify(d)));
+      if (first.empty) await db.collection("users").doc(user.uid).collection("meta").doc("app").set(JSON.parse(JSON.stringify(meta)));
     }
-    col.onSnapshot(snap => {
+    cloudUnsubs.push(col.onSnapshot(snap => {
       decks = new Map(); snap.forEach(doc => decks.set(doc.id, doc.data()));
       localSave(); loaded = true;
       if (!session) render();
-    });
-    db.collection("users").doc(user.uid).collection("meta").doc("app").onSnapshot(snap => {
+    }));
+    cloudUnsubs.push(db.collection("users").doc(user.uid).collection("meta").doc("app").onSnapshot(snap => {
       if (snap.exists) { meta = { ...meta, ...snap.data() }; localSave(); if (!session) render(); }
-    });
+    }));
     setSync(user.isAnonymous ? "guest" : "synced"); render();
   });
 }
@@ -438,16 +457,21 @@ function openAuth(mode) {
   document.getElementById("au-info").hidden = true;
   dlgAuth.showModal();
 }
+let authBusy = false;
 async function doAuth(kind) {
+  if (authBusy) return;
   const auth = firebase.auth();
   const email = document.getElementById("au-email").value.trim();
   const pw = document.getElementById("au-pw").value;
   const needEmail = ["pw-signin", "pw-create", "magic", "reset"].includes(kind);
-  if (needEmail && !email) return authErr({ code: "auth/invalid-email" });
+  if (needEmail && !/^\S+@\S+\.\S+$/.test(email)) return authErr({ code: "auth/invalid-email" });
+  authBusy = true;
+  const btns = [...dlgAuth.querySelectorAll("button")];
+  btns.forEach(b => { b.disabled = true; });
   try {
     if (kind === "google") {
       const provider = new firebase.auth.GoogleAuthProvider();
-      if (authMode === "upgrade" && auth.currentUser) await auth.currentUser.linkWithPopup(provider);
+      if (authMode === "upgrade" && auth.currentUser) { await auth.currentUser.linkWithPopup(provider); setSync("synced"); render(); }
       else await auth.signInWithPopup(provider).catch(e => {
         if (e && (e.code === "auth/popup-blocked" || e.code === "auth/popup-closed-by-user")) return auth.signInWithRedirect(provider);
         throw e;
@@ -462,7 +486,7 @@ async function doAuth(kind) {
       if (authMode === "upgrade" && auth.currentUser) {
         const cred = firebase.auth.EmailAuthProvider.credential(email, pw);
         await auth.currentUser.linkWithCredential(cred);
-        render();
+        setSync("synced"); render();
       } else await auth.createUserWithEmailAndPassword(email, pw);
     } else if (kind === "magic") {
       await auth.sendSignInLinkToEmail(email, { url: location.origin + location.pathname, handleCodeInApp: true });
@@ -474,6 +498,7 @@ async function doAuth(kind) {
     }
     dlgAuth.close();
   } catch (e) { authErr(e); }
+  finally { authBusy = false; btns.forEach(b => { b.disabled = false; }); }
 }
 document.getElementById("au-google").addEventListener("click", () => doAuth("google"));
 document.getElementById("au-guest").addEventListener("click", () => doAuth("guest"));
@@ -481,6 +506,12 @@ document.getElementById("au-signin").addEventListener("click", () => doAuth("pw-
 document.getElementById("au-create").addEventListener("click", () => doAuth("pw-create"));
 document.getElementById("au-magic").addEventListener("click", e => { e.preventDefault(); doAuth("magic"); });
 document.getElementById("au-reset").addEventListener("click", e => { e.preventDefault(); doAuth("reset"); });
+document.getElementById("au-pw").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); doAuth(authMode === "upgrade" ? "pw-create" : "pw-signin"); }
+});
+for (const id of ["au-email", "au-pw"]) {
+  document.getElementById(id).addEventListener("input", () => { document.getElementById("au-err").hidden = true; });
+}
 
 // boot
 bootLocal();
@@ -877,13 +908,26 @@ function openSettings() {
   if (!window.FIREBASE_CONFIG) sync.textContent = "Not configured — data stays on this device. (Firebase config can be added to enable sync.)";
   else if (syncMode === "cloud") {
     const u = firebase.auth().currentUser;
-    if (u && u.isAnonymous) sync.innerHTML = `Guest session — cards sync, but only this session can reach them. Signing out of a guest session loses them for good. <button class="primary" onclick="dlgSettings.close();openAuth('upgrade')">Create account</button> <button class="ghost" onclick="firebase.auth().signOut();dlgSettings.close()">Sign out</button>`;
+    if (u && u.isAnonymous) sync.innerHTML = `Guest session — cards sync, but only this session can reach them. <button class="primary" onclick="dlgSettings.close();openAuth('upgrade')">Create account</button> <button class="ghost" id="st-guest-out" onclick="guestSignOut(this)">Sign out</button>`;
     else sync.innerHTML = `Synced as ${esc((u && (u.email || u.displayName)) || "your account")}. <button class="ghost" onclick="firebase.auth().signOut();dlgSettings.close()">Sign out</button>`;
   }
   else sync.innerHTML = `<button class="primary" onclick="openAuth('signin')">Sign in to sync</button>`;
   document.getElementById("st-install").hidden = !installPrompt;
   dlgSettings.showModal();
 }
+let guestOutArmed = false;
+function guestSignOut(btn) {
+  if (!guestOutArmed) {
+    guestOutArmed = true;
+    btn.textContent = "Really sign out? Guest cards will be lost";
+    btn.classList.add("danger");
+    return;
+  }
+  guestOutArmed = false;
+  firebase.auth().signOut();
+  dlgSettings.close();
+}
+dlgSettings.addEventListener("close", () => { guestOutArmed = false; });
 document.getElementById("st-save").onclick = () => {
   meta.mode = document.getElementById("st-mode").value;
   meta.goal = Math.max(5, +document.getElementById("st-goal").value || 30);

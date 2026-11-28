@@ -17,6 +17,7 @@ const FIREBASE_MOCK = `
     isSignInWithEmailLink() { return false; },
     async signInWithEmailAndPassword(e, p) {
       window.__authCalls.push(["pw-signin", e, p]);
+      if (window.__authDelay) await new Promise(r => setTimeout(r, window.__authDelay));
       if (p === "bad") { const err = new Error("bad pw"); err.code = "auth/wrong-password"; throw err; }
       fire({ email: e, isAnonymous: false, uid: "u-pw" });
     },
@@ -25,22 +26,35 @@ const FIREBASE_MOCK = `
       if (p.length < 6) { const err = new Error("weak"); err.code = "auth/weak-password"; throw err; }
       fire({ email: e, isAnonymous: false, uid: "u-new" });
     },
-    async signInAnonymously() { window.__authCalls.push(["guest"]); fire({ isAnonymous: true, uid: "u-guest" }); },
+    async signInAnonymously() {
+      window.__authCalls.push(["guest"]);
+      fire({
+        isAnonymous: true, uid: "u-guest",
+        async linkWithCredential(cred) { window.__authCalls.push(["link-cred", cred.e]); authObj.currentUser.isAnonymous = false; authObj.currentUser.email = cred.e; },
+        async linkWithPopup() { window.__authCalls.push(["link-popup"]); authObj.currentUser.isAnonymous = false; authObj.currentUser.email = "g@example.com"; },
+      });
+    },
     async sendSignInLinkToEmail(e, opts) { window.__authCalls.push(["magic", e, opts && opts.url]); },
     async sendPasswordResetEmail(e) { window.__authCalls.push(["reset", e]); },
     async signInWithPopup() { window.__authCalls.push(["google"]); fire({ email: "g@example.com", displayName: "G", isAnonymous: false, uid: "u-g" }); },
     async signOut() { window.__authCalls.push(["signout"]); fire(null); },
   };
+  window.__cloudDecks = window.__cloudDecks || {}; // tests may preset via init script
+  window.__fsWrites = [];
+  function cloudSnap() {
+    const e = Object.entries(window.__cloudDecks);
+    return { empty: !e.length, forEach(cb) { e.forEach(([id, d]) => cb({ id, data: () => d })); } };
+  }
   function colMock(path) {
     return {
       doc: (id) => ({
         collection: (p) => colMock(path + "/" + id + "/" + p),
-        set: async () => {},
+        set: async (data) => { window.__fsWrites.push([path + "/" + id, data && data.name]); if (path.endsWith("decks")) window.__cloudDecks[id] = data; },
         delete: async () => {},
         onSnapshot: (cb) => { cb({ exists: false, data: () => null }); return () => {}; },
       }),
-      get: async () => ({ empty: true, forEach() {} }),
-      onSnapshot: (cb) => { cb({ forEach() {} }); return () => {}; },
+      get: async () => (path.endsWith("decks") ? cloudSnap() : { empty: true, forEach() {} }),
+      onSnapshot: (cb) => { cb(path.endsWith("decks") ? cloudSnap() : { forEach() {} }); return () => {}; },
     };
   }
   const dbMock = { enablePersistence: async () => {}, collection: colMock };
@@ -138,6 +152,140 @@ test("guest mode signs in anonymously and offers upgrade", async ({ page }) => {
   // upgrade mode hides guest + signin + magic/reset
   await expect(page.locator("#au-guest")).toBeHidden();
   await expect(page.locator("#au-signin")).toBeHidden();
+});
+
+// ---------- form behavior ----------
+
+test("Enter in the password field submits sign-in", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.fill("#au-email", "me@example.com");
+  await page.fill("#au-pw", "secret123");
+  await page.press("#au-pw", "Enter");
+  await expect(page.locator("#dlg-auth")).toBeHidden();
+  const calls = await page.evaluate(() => window.__authCalls);
+  expect(calls).toContainEqual(["pw-signin", "me@example.com", "secret123"]);
+});
+
+test("buttons disable while a request is in flight; double-click fires once", async ({ page }) => {
+  await page.addInitScript(() => { window.__authDelay = 400; });
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.fill("#au-email", "me@example.com");
+  await page.fill("#au-pw", "secret123");
+  await page.click("#au-signin");
+  await expect(page.locator("#au-signin")).toBeDisabled();
+  await page.click("#au-signin", { force: true }).catch(() => {});
+  await page.waitForTimeout(600);
+  const calls = await page.evaluate(() => window.__authCalls.filter(c => c[0] === "pw-signin"));
+  expect(calls.length).toBe(1);
+});
+
+test("malformed email is rejected before any network call", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.fill("#au-email", "notanemail");
+  await page.fill("#au-pw", "secret123");
+  await page.click("#au-signin");
+  await expect(page.locator("#au-err")).toContainText("email");
+  const calls = await page.evaluate(() => window.__authCalls);
+  expect(calls.length).toBe(0);
+});
+
+test("typing again clears a stale error", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.fill("#au-email", "me@example.com");
+  await page.fill("#au-pw", "bad");
+  await page.click("#au-signin");
+  await expect(page.locator("#au-err")).toBeVisible();
+  await page.fill("#au-pw", "better-pass");
+  await expect(page.locator("#au-err")).toBeHidden();
+});
+
+// ---------- polish ----------
+
+test("password visibility toggle flips the field type", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await expect(page.locator("#au-pw")).toHaveAttribute("type", "password");
+  await page.click("#au-pw-eye");
+  await expect(page.locator("#au-pw")).toHaveAttribute("type", "text");
+  await page.click("#au-pw-eye");
+  await expect(page.locator("#au-pw")).toHaveAttribute("type", "password");
+});
+
+test("inputs are label-linked with autocomplete hints", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await expect(page.locator("label[for='au-email']")).toBeVisible();
+  await expect(page.locator("label[for='au-pw']")).toBeVisible();
+  await expect(page.locator("#au-email")).toHaveAttribute("autocomplete", "email");
+  await expect(page.locator("#au-pw")).toHaveAttribute("autocomplete", "current-password");
+});
+
+// ---------- safety & privacy ----------
+
+test("sign-out clears the previous account's cards from the device", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__cloudDecks = { java: { name: "Cloud Java", cards: { c1: { f: "q", b: "a", state: "new", ease: 2.5, ivl: 0, due: 0, reps: 0, lapses: 0, step: 0, susp: false } } } };
+  });
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await expect(page.locator(".deck", { hasText: "Cloud Java" })).toBeVisible();
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  await page.locator("#st-sync button", { hasText: "Sign out" }).click();
+  await page.waitForTimeout(200);
+  const ls = await page.evaluate(() => localStorage.getItem("recall-pwa-v1"));
+  expect(ls).toBeNull();
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await expect(page.locator(".deck")).toHaveCount(0);
+});
+
+test("guest sign-out requires a second confirming click", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-guest");
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  await page.locator("#st-sync button", { hasText: "Sign out" }).click();
+  let calls = await page.evaluate(() => window.__authCalls);
+  expect(calls.filter(c => c[0] === "signout").length).toBe(0); // armed, not fired
+  await page.locator("#st-sync button", { hasText: /Really|lose/i }).click();
+  await page.waitForTimeout(200);
+  calls = await page.evaluate(() => window.__authCalls);
+  expect(calls.filter(c => c[0] === "signout").length).toBe(1);
+});
+
+test("local decks merge up on sign-in instead of vanishing", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__cloudDecks = { cloudd: { name: "Cloud Deck", cards: {} } };
+    try { localStorage.setItem("recall-pwa-v1", JSON.stringify({ decks: { locald: { name: "Local Deck", cards: {} } }, meta: {} })); } catch (e) {}
+  });
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-google");
+  await page.waitForTimeout(300);
+  const writes = await page.evaluate(() => window.__fsWrites);
+  expect(writes.some(w => w[0].includes("decks/locald"))).toBe(true); // local pushed up
+  await page.goto(page.url().split("#")[0] + "#decks");
+  await expect(page.locator(".deck", { hasText: "Local Deck" })).toBeVisible();
+  await expect(page.locator(".deck", { hasText: "Cloud Deck" })).toBeVisible();
+});
+
+test("guest upgrade updates the UI without a reload", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.click("#au-guest");
+  await page.getByRole("button", { name: "Create account" }).first().click();
+  await page.click("#au-google"); // upgrade via Google link — path that forgot to re-render
+  await expect(page.locator("#dlg-auth")).toBeHidden();
+  await expect(page.locator(".notice", { hasText: "guest" })).toHaveCount(0);
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  await expect(page.locator("#st-sync")).toContainText("Synced as g@example.com");
+  const calls = await page.evaluate(() => window.__authCalls);
+  expect(calls.some(c => c[0] === "link-popup")).toBe(true);
 });
 
 test("sign out returns to local mode with sign-in offer", async ({ page }) => {
