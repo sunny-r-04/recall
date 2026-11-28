@@ -154,6 +154,41 @@ test("guest mode signs in anonymously and offers upgrade", async ({ page }) => {
   await expect(page.locator("#au-signin")).toBeHidden();
 });
 
+// ---------- auth gate ----------
+
+test("signed-out visitors see only the sign-in gate, no app chrome", async ({ page }) => {
+  await page.addInitScript(() => {
+    try { localStorage.setItem("recall-pwa-v1", JSON.stringify({ decks: { java: { name: "Leftover", cards: {} } }, meta: {} })); } catch (e) {}
+  });
+  await open(page);
+  await expect(page.locator("#gate")).toBeVisible();
+  await expect(page.locator(".deck")).toHaveCount(0);
+  await expect(page.locator("nav.tabs")).toBeHidden();
+  await expect(page.locator(".fab-add")).toBeHidden();
+  await expect(page.locator("nav.top")).toBeHidden();
+});
+
+test("home appears only after sign-in; sign-out returns to the gate", async ({ page }) => {
+  await open(page);
+  await page.locator("#gate button", { hasText: "Sign in" }).click();
+  await page.click("#au-google");
+  await expect(page.locator("#gate")).toHaveCount(0);
+  await expect(page.locator("main h3", { hasText: "Welcome" })).toBeVisible(); // home content
+  await page.locator("nav.top button[aria-label='Settings']").click();
+  await page.locator("#st-sync button", { hasText: "Sign out" }).click();
+  await expect(page.locator("#gate")).toBeVisible();
+  await expect(page.locator(".deck")).toHaveCount(0);
+});
+
+test("gate offers guest entry that lands on home", async ({ page }) => {
+  await open(page);
+  await page.locator("#gate button", { hasText: "guest" }).click();
+  await page.waitForTimeout(300);
+  await expect(page.locator("#gate")).toHaveCount(0);
+  const calls = await page.evaluate(() => window.__authCalls);
+  expect(calls.some(c => c[0] === "guest")).toBe(true);
+});
+
 // ---------- form behavior ----------
 
 test("Enter in the password field submits sign-in", async ({ page }) => {
@@ -288,13 +323,13 @@ test("guest upgrade updates the UI without a reload", async ({ page }) => {
   expect(calls.some(c => c[0] === "link-popup")).toBe(true);
 });
 
-test("sign out returns to local mode with sign-in offer", async ({ page }) => {
+test("sign out lands on the gate with a fresh sign-in offer", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.click("#au-google");
   await page.locator("nav.top button[aria-label='Settings']").click();
   await page.locator("#st-sync button", { hasText: "Sign out" }).click();
   await page.waitForTimeout(200);
-  await page.locator("nav.top button[aria-label='Settings']").click();
-  await expect(page.locator("#st-sync")).toContainText("Sign in to sync");
+  await expect(page.locator("#gate")).toBeVisible();
+  await expect(page.locator("#gate button", { hasText: "Sign in" })).toBeVisible();
 });

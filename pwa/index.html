@@ -223,7 +223,7 @@ dialog::backdrop { background: rgba(10,14,20,.5); }
 <script src="firebase-config.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "5";
+const APP_VERSION = "6";
 const DAY = 86400000, MIN = 60000;
 const STEPS = [1 * MIN, 10 * MIN];
 const LS_KEY = "recall-pwa-v1";
@@ -236,6 +236,7 @@ let route = "home", deckOpen = null, session = null, metaTimer = null;
 let fb = null; // {auth, db, uid}
 let installPrompt = null;
 let hadCloudUser = false, cloudUnsubs = [];
+let authUser = null, authKnown = false;
 
 const main = document.getElementById("main");
 const dlgCard = document.getElementById("dlg-card");
@@ -380,6 +381,7 @@ async function bootCloud() {
     }
   } catch (e) { setSync("sign-in link invalid or expired"); }
   auth.onAuthStateChanged(async user => {
+    authUser = user; authKnown = true;
     if (!user) {
       cloudUnsubs.forEach(u => { try { u(); } catch (e) {} }); cloudUnsubs = [];
       if (hadCloudUser) {
@@ -549,12 +551,34 @@ document.querySelectorAll("[data-nav]").forEach(b => {
 
 // ---------- render ----------
 function render() {
+  // auth gate: with sync configured, the app is only usable signed in (guest counts)
+  const gated = !!(window.FIREBASE_CONFIG && window.firebase);
+  const locked = gated && !authUser;
+  document.querySelector("nav.tabs").hidden = locked;
+  document.querySelector(".fab-add").hidden = locked;
+  document.querySelector("nav.top").hidden = locked;
+  if (locked) { session = null; return renderGate(); }
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("on", b.dataset.nav === route && !session));
   if (session) return renderStudy();
   if (route === "home") renderHome();
   else if (route === "decks") deckOpen ? renderDeckDetail() : renderDecks();
   else if (route === "add") renderAdd();
   else if (route === "stats") renderStats();
+}
+function renderGate() {
+  if (!authKnown) {
+    main.innerHTML = `<div id="gate" style="text-align:center;padding:90px 0"><p class="muted">Checking your session…</p></div>`;
+    return;
+  }
+  main.innerHTML = `
+    <div id="gate" style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:70px 0 40px;text-align:center">
+      <div style="font-family:var(--font-head);font-weight:700;font-size:34px">Recall<span style="color:var(--accent)">.</span></div>
+      <p class="muted" style="max-width:340px;margin:0 0 14px">Flashcards that remember for you. Sign in and your decks follow you to every device.</p>
+      <button class="primary" style="width:min(300px,100%);padding:13px" onclick="openAuth('signin')">Sign in / Create account</button>
+      <button class="ghost" style="width:min(300px,100%);padding:13px" onclick="openAuth('signin');doAuth('google')">Continue with Google</button>
+      <button class="ghost" style="width:min(300px,100%);padding:13px" onclick="openAuth('signin');doAuth('guest')">Continue as guest</button>
+      <p class="muted" style="font-size:12px;max-width:320px">Guest mode lets you try Recall without an account — you can attach your cards to an account later.</p>
+    </div>`;
 }
 function banner() {
   if (window.FIREBASE_CONFIG && syncMode === "local" && window.firebase)

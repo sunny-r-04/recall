@@ -20,6 +20,8 @@ function seedState() {
   };
 }
 async function open(page, state) {
+  // these tests cover device-local mode (no sync configured): neutralize the shipped config
+  await page.addInitScript(() => { Object.defineProperty(window, "FIREBASE_CONFIG", { get: () => null, set: () => {} }); });
   if (state) await page.addInitScript(s => { try { localStorage.setItem("recall-pwa-v1", JSON.stringify(s)); } catch (e) {} }, state);
   await page.goto(PAGE);
 }
